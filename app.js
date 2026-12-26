@@ -129,6 +129,7 @@ function run(mode) {
   const input   = {
     sheetW, sheetH, kerf, pieces,
     allowRotation: $('allowRotation').checked,
+    guillotine: $('guillotine').checked,
     timeLimitMs: mode === 'quick' ? QUICK_MS : seconds * 1000
   };
 
@@ -181,11 +182,13 @@ function stopJob() { // conserva la mejor solución encontrada hasta ahora
   else setStatus('Cálculo detenido.');
 }
 
+const sheetsText = n => `${n} ${n === 1 ? 'lámina' : 'láminas'}`;
+
 function showSolution({ input, t0 }, r) {
   const { sheetW, sheetH, kerf, pieces } = input;
   state.solution = {
     sheets: r.sheets.map(placements => ({ placements })),
-    sheetW, sheetH, kerf, pieces, optimal: r.optimal, lb: r.lb
+    sheetW, sheetH, kerf, pieces, optimal: r.optimal, lb: r.lb, guillotine: input.guillotine
   };
   state.currentSheet = 0;
   showResults();
@@ -193,11 +196,11 @@ function showSolution({ input, t0 }, r) {
   const max = parseInt($('maxSheets').value) || Infinity;
   const dt  = ((Date.now() - t0) / 1000).toFixed(1);
   if (r.ub > max)
-    setStatus(`Se usan ${r.ub} láminas, más que tu máximo de ${max}.`, 'error');
+    setStatus(`Se usan ${sheetsText(r.ub)}, más que tu máximo de ${max}.`, 'error');
   else
     setStatus(r.optimal
-      ? `Óptimo demostrado: ${r.ub} láminas (${dt} s)`
-      : `${r.ub} láminas. Óptimo sin demostrar: el mínimo posible es ${r.lb} (${dt} s)`,
+      ? `Óptimo demostrado: ${sheetsText(r.ub)} (${dt} s)`
+      : `${sheetsText(r.ub)}. Óptimo sin demostrar: el mínimo posible es ${r.lb} (${dt} s)`,
       r.optimal ? 'ok' : '');
 }
 
@@ -261,6 +264,7 @@ function showResults() {
   modeBadge.textContent = sol.optimal
     ? 'Óptimo demostrado'
     : `Mínimo posible: ${sol.lb} láminas`;
+  if (sol.guillotine) modeBadge.textContent += ' con cortes de lado a lado';
   legend.appendChild(modeBadge);
 
   const legendTitle = document.createElement('div');

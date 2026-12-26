@@ -10,6 +10,7 @@
       (mochila 2D por branch & bound).
    4. Factibilidad exacta de una lámina: branch & bound sobre el
       perfil (skyline), con memoria de estados fallidos.
+      Con guillotina: combinación exacta de bloques (ver packGuillotine).
    5. Cierre: para K = láminas - 1, los patrones cuya holgura dual
       supera K - z no pueden aparecer en ninguna solución. Se enumera
       el resto y se busca una cobertura completa con K láminas.
@@ -27,7 +28,7 @@ function createCutSolver() {
   class Timeout extends Error {}
 
   function solve(input, onProgress = () => {}) {
-    const { pieces, allowRotation, timeLimitMs = 60000 } = input;
+    const { pieces, allowRotation, guillotine = false, timeLimitMs = 60000 } = input;
     const tEnd = Date.now() + timeLimitMs;
     const checkTime = () => { if (Date.now() > tEnd) throw new Timeout(); };
 
@@ -114,6 +115,15 @@ function createCutSolver() {
           const [px, py, pw, ph] = best;
           pl.push({ t: i, x: px, y: py, w: pw, h: ph });
           rem[i]--;
+          if (guillotine) { // un corte de lado a lado separa el resto en dos
+            const k = free.findIndex(f => f[0] === px && f[1] === py);
+            const [, , fw, fh] = free[k], rw = fw - pw, rh = fh - ph;
+            const vertical = rnd() < 0.15 ? rw < rh : rw >= rh;
+            free.splice(k, 1);
+            if (rw > 0) free.push([px + pw, py, rw, vertical ? fh : ph]);
+            if (rh > 0) free.push([px, py + ph, vertical ? pw : fw, rh]);
+            continue;
+          }
           const next = [];
           for (const f of free) {
             const [x, y, fw, fh] = f;
@@ -216,6 +226,65 @@ function createCutSolver() {
       return { st: r === null ? -1 : 0 };
     }
 
+    // ════ Factibilidad exacta con cortes de lado a lado ════
+    // Todo plan guillotina se arma uniendo bloques de a dos, lado a lado
+    // o uno sobre otro. Para cada grupo de piezas se guardan las medidas
+    // (ancho, alto) no dominadas que puede ocupar. Se reutiliza entre láminas.
+    const blocks = new Map();
+    function packGuillotine(cnt, budget) {
+      let ops = 0;
+      class Budget extends Error {}
+      function shapes(c) {
+        const key = c.join(), hit = blocks.get(key);
+        if (hit) return hit;
+        let out = [];
+        const add = (w, h, node) => {
+          if (w > W || h > H || out.some(o => o.w <= w && o.h <= h)) return;
+          out = out.filter(o => o.w < w || o.h < h);
+          out.push({ w, h, ...node });
+        };
+        const n = c.reduce((s, v) => s + v, 0);
+        if (n === 1) {
+          const t = c.indexOf(1);
+          for (const [w, h] of types[t].or) add(w, h, { t });
+        } else if (dot(c, types.map(t => t.area)) <= A) {
+          const a = zero();
+          const split = (i, tied) => { // a ≤ c - a en orden lexicográfico: evita repetir pares
+            if (i === m) {
+              const b = c.map((v, j) => v - a[j]);
+              if (a.every(v => v === 0) || b.every(v => v === 0)) return;
+              if ((++ops & 255) === 0) checkTime();
+              if (ops > budget) throw new Budget();
+              const A1 = shapes(a.slice());
+              if (!A1.length) return;
+              for (const p of A1) for (const q of shapes(b)) {
+                add(p.w + q.w, Math.max(p.h, q.h), { p, q, side: true });
+                add(Math.max(p.w, q.w), p.h + q.h, { p, q, side: false });
+              }
+              return;
+            }
+            const top = tied ? Math.floor(c[i] / 2) : c[i];
+            for (let v = 0; v <= top; v++) { a[i] = v; split(i + 1, tied && 2 * v === c[i]); }
+            a[i] = 0;
+          };
+          split(0, true);
+        }
+        blocks.set(key, out);
+        return out;
+      }
+      let res;
+      try { res = shapes(cnt.slice()); }
+      catch (e) { if (e instanceof Budget) return { st: -1 }; throw e; }
+      if (!res.length) return { st: 0 };
+      const pl = [];
+      (function place(o, x, y) {
+        if (o.t !== undefined) { pl.push({ t: o.t, x, y, w: o.w, h: o.h }); return; }
+        place(o.p, x, y);
+        if (o.side) place(o.q, x + o.p.w, y); else place(o.q, x, y + o.p.h);
+      })(res[0], 0, 0);
+      return { st: 1, pl };
+    }
+
     // ── Estado de un patrón con memoria. 1 factible, 0 imposible, -1 no decidido
     const cache = new Map(), infeasible = [];
     let budget = 2000;
@@ -237,7 +306,7 @@ function createCutSolver() {
         if (rem.every(v => v === 0)) res = { st: 1, pl };
       }
       if (!res) {
-        res = packExact(c, budget);
+        res = guillotine ? packGuillotine(c, budget * 5) : packExact(c, budget);
         if (res.st === 0) infeasible.push(c.slice());
       }
       res.budget = budget;

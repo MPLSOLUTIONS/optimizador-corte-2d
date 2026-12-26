@@ -9,7 +9,8 @@ Herramienta web para planificar cortes en láminas rectangulares (madera, vidrio
 1. Ingresa las medidas de la lámina y el **kerf** (ancho de corte de la sierra).
 2. Agrega las piezas con ancho, alto y cantidad.
 3. Elige si se permite rotar las piezas 90°.
-4. Presiona:
+4. Activa **Solo cortes de lado a lado (guillotina)** si usas seccionadora, sierra de mesa, cizalla o cortador de vidrio. Con CNC, láser o chorro de agua no hace falta.
+5. Presiona:
    - **Calcular cortes**: resultado en unos 2 segundos como máximo.
    - **Buscar óptimo**: sigue hasta demostrar el óptimo o agotar el tiempo indicado. Se puede detener y conservar lo encontrado.
 
@@ -25,14 +26,15 @@ El problema es NP-difícil: ningún método demuestra el óptimo de todos los pe
 1. **Cota superior**: MAXRECTS con muchos órdenes y reglas de colocación.
 2. **Cota inferior rápida**: funciones duales factibles (DFF).
 3. **Generación de columnas**: programa lineal maestro y mochila 2D exacta para buscar láminas que mejoren la cota.
-4. **Factibilidad exacta de una lámina**: branch & bound sobre el perfil de la lámina.
+4. **Factibilidad exacta de una lámina**: branch & bound sobre el perfil de la lámina o, en modo guillotina, combinación exacta de bloques.
 5. **Cierre**: con los precios duales se enumeran las únicas láminas que podrían formar parte de un plan con una lámina menos, y se busca ese plan. Si no existe, el actual es óptimo.
 
 Si una lámina no se alcanza a decidir, se considera posible al calcular la cota y nunca se usa en el plan, por lo que ambos límites son siempre válidos.
 
 ## Limitaciones
 
-- El empaquetado es libre: algunos planes **no se pueden cortar con una seccionadora o cortadora de vidrio**, que requieren cortes de lado a lado (guillotina).
+- Sin la opción guillotina el empaquetado es libre, y algunos planes no se pueden cortar con herramientas que solo cortan de lado a lado.
+- El modo guillotina no limita el número de etapas ni de giros del tablero.
 - Los pedidos con muchos tipos de piezas pueden terminar sin demostración.
 - Se minimiza el número de láminas, no el tamaño de los retazos.
 
