@@ -16,10 +16,8 @@
 
 // ── COLORES ───────────────────────────────────────
 const PIECE_COLORS = [
-  '#4a90d9','#e8a838','#3daa6e','#9b59b6','#e74c3c',
-  '#16a085','#d35400','#2980b9','#8e44ad','#27ae60',
-  '#c0392b','#f39c12','#1abc9c','#34495e','#e91e63',
-  '#00bcd4','#ff5722','#607d8b','#795548','#009688'
+  '#3f6c8f','#b07d3a','#4f7d5a','#7a5c78','#a4514a',
+  '#3c7a7a','#8a6d4b','#5a6b9a','#72803f','#9a5f6f'
 ];
 
 // ── ESTADO ────────────────────────────────────────
@@ -51,12 +49,10 @@ async function initPyodide() {
     await py.loadPackage(['scipy', 'numpy']);
     state.pyodide = py;
     state.pyodideReady = true;
-    $('solverStatus').textContent = 'HiGHS listo ⚡';
-    $('solverBadge').querySelector('.dot').classList.add('ready');
+    $('solverStatus').textContent = 'Solver listo';
     setStatus('');
   } catch(e) {
-    $('solverStatus').textContent = 'Solver offline';
-    $('solverBadge').querySelector('.dot').classList.add('error');
+    $('solverStatus').textContent = 'Solver no disponible';
     btnOptimal.disabled = true;
     setStatus('Pyodide no disponible. Solo modo heurístico.', 'error');
   }
@@ -64,6 +60,10 @@ async function initPyodide() {
 const pyScript = document.createElement('script');
 pyScript.src = 'https://cdn.jsdelivr.net/pyodide/v0.25.1/full/pyodide.js';
 pyScript.onload = initPyodide;
+pyScript.onerror = () => {
+  $('solverStatus').textContent = 'Solver no disponible';
+  btnOptimal.disabled = true;
+};
 document.head.appendChild(pyScript);
 
 // ── HELPERS ───────────────────────────────────────
@@ -80,6 +80,10 @@ function nextColor() {
 }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
 // ── LISTA DE PIEZAS ───────────────────────────────
 function renderPieceList() {
   pieceList.innerHTML = '';
@@ -89,7 +93,7 @@ function renderPieceList() {
     div.innerHTML = `
       <div class="piece-swatch" style="background:${p.color}"></div>
       <div class="piece-info">
-        <div class="piece-name">${p.label}</div>
+        <div class="piece-name">${escapeHtml(p.label)}</div>
         <div class="piece-dim">${p.w} × ${p.h} mm</div>
       </div>
       <span class="piece-qty">×${p.qty}</span>
@@ -136,7 +140,7 @@ function loadExample() {
     { id:3, label:'Lateral',  w:600,  h:900, qty:2, color:PIECE_COLORS[3] },
   ];
   renderPieceList();
-  setStatus('Ejemplo cargado — presiona ⚡ Heurístico o 🎯 Óptimo global.');
+  setStatus('Ejemplo cargado. Presiona Calcular cortes.');
 }
 loadExample();
 
@@ -225,7 +229,7 @@ function solveHeuristic(sheetW, sheetH, kerf, pieces, allowRotation, maxSheets) 
   for (let s = 0; s < maxSheets; s++) {
     if (remaining.every(r => r === 0)) break;
 
-    let freeRects  = [{ x:0, y:0, w:sheetW, h:sheetH }];
+    let freeRects  = [{ x:0, y:0, w:sheetW + kerf, h:sheetH + kerf }];
     let placements = [];
     let progress   = true;
 
@@ -295,7 +299,7 @@ function generatePatterns2D(sheetW, sheetH, kerf, pieces, allowRotation) {
   // Cota razonable de cuántas veces puede aparecer cada pieza en UN patrón:
   // como máximo, el área de la lámina dividido el área de la pieza
   // (no usamos demanda — el MILP controla la demanda global)
-  const sheetArea = sheetW * sheetH;
+  const sheetArea = (sheetW + kerf) * (sheetH + kerf);
   const maxPerPattern = pieces.map(p => {
     const ar = (p.w + kerf) * (p.h + kerf);
     return Math.max(1, Math.floor(sheetArea / ar));
@@ -391,7 +395,7 @@ function generatePatterns2D(sheetW, sheetH, kerf, pieces, allowRotation) {
 
   // GENERADOR PRINCIPAL: enumera patrones empezando con
   // cada tipo de pieza como "ancla" para diversidad
-  dfs([{ x:0, y:0, w:sheetW, h:sheetH }], [], new Array(pieces.length).fill(0), 0);
+  dfs([{ x:0, y:0, w:sheetW + kerf, h:sheetH + kerf }], [], new Array(pieces.length).fill(0), 0);
 
   // GARANTÍA DE FACTIBILIDAD: agregar patrones triviales
   // (uno por cada tipo de pieza, en posición 0,0). Esto asegura que
@@ -401,7 +405,7 @@ function generatePatterns2D(sheetW, sheetH, kerf, pieces, allowRotation) {
     const sig = pieces.map((_, k) => k === i ? 1 : 0).join(',');
     if (!seen.has(sig)) {
       // ¿La pieza cabe sin rotación?
-      if (p.w + kerf <= sheetW + 0.001 && p.h + kerf <= sheetH + 0.001) {
+      if (p.w <= sheetW + 0.001 && p.h <= sheetH + 0.001) {
         const counts = new Array(pieces.length).fill(0);
         counts[i] = 1;
         seen.add(sig);
@@ -409,7 +413,7 @@ function generatePatterns2D(sheetW, sheetH, kerf, pieces, allowRotation) {
           placements: [{ pieceIdx: i, x: 0, y: 0, w: p.w, h: p.h, rotated: false }],
           counts
         });
-      } else if (allowRotation && p.h + kerf <= sheetW + 0.001 && p.w + kerf <= sheetH + 0.001) {
+      } else if (allowRotation && p.h <= sheetW + 0.001 && p.w <= sheetH + 0.001) {
         const counts = new Array(pieces.length).fill(0);
         counts[i] = 1;
         seen.add(sig);
@@ -514,7 +518,7 @@ async function run(mode) {
     const t0 = Date.now();
 
     if (mode === 'heuristic') {
-      setStatus('⚡ Ejecutando MAXRECTS greedy…');
+      setStatus('Calculando…');
       await sleep(20);
 
       const { sheets, remaining } = solveHeuristic(sheetW, sheetH, kerf, state.pieces, allowRot, maxSh);
@@ -526,21 +530,21 @@ async function run(mode) {
       const dt = Date.now() - t0;
       setStatus(
         unplaced > 0
-          ? `⚠️ ${sheets.length} láminas — ${unplaced} piezas no colocadas (${dt}ms)`
-          : `✓ Heurístico: ${sheets.length} láminas — ${dt}ms`,
+          ? `${sheets.length} láminas — ${unplaced} piezas no colocadas (${dt}ms)`
+          : `Listo: ${sheets.length} láminas (${dt} ms)`,
         unplaced > 0 ? 'error' : 'ok'
       );
 
-      state.solution = { sheets, sheetW, sheetH, kerf, pieces: state.pieces, mode: 'heuristic' };
+      state.solution = { sheets, sheetW, sheetH, kerf, pieces: state.pieces.map(p => ({ ...p })), mode: 'heuristic' };
 
     } else {
       // ÓPTIMO
-      setStatus('⚙️ Generando patrones MAXRECTS…');
+      setStatus('Generando patrones…');
       await sleep(20);
 
       const patterns = generatePatterns2D(sheetW, sheetH, kerf, state.pieces, allowRot);
       const nPat = patterns.length;
-      setStatus(`✓ ${nPat} patrones (${Date.now()-t0}ms) → Resolviendo MILP…`);
+      setStatus(`${nPat} patrones (${Date.now()-t0}ms) → Resolviendo MILP…`);
       await sleep(50);
 
       if (nPat === 0)
@@ -557,17 +561,17 @@ async function run(mode) {
       const result    = JSON.parse(resultStr);
 
       if (result.status === 'error' || result.status === 'infeasible')
-        return setStatus(`❌ ${result.message} (${nPat} patrones generados)`, 'error');
+        return setStatus(`${result.message} (${nPat} patrones generados)`, 'error');
 
       const dt = ((Date.now() - t0) / 1000).toFixed(1);
-      setStatus(`✓ Óptimo global: ${result.total_sheets} láminas — ${dt}s`, 'ok');
+      setStatus(`Listo: ${result.total_sheets} láminas (${dt} s)`, 'ok');
 
       const sheets = [];
       for (const up of result.used_patterns)
         for (let c = 0; c < up.count; c++)
           sheets.push({ placements: up.placements, sheetW, sheetH, kerf });
 
-      state.solution = { sheets, sheetW, sheetH, kerf, pieces: state.pieces, mode: 'optimal', result };
+      state.solution = { sheets, sheetW, sheetH, kerf, pieces: state.pieces.map(p => ({ ...p })), mode: 'optimal', result };
     }
 
     state.currentSheet = 0;
@@ -601,7 +605,8 @@ function showResults() {
   $('statSheets').textContent     = sol.sheets.length;
   $('statEfficiency').textContent = (usedArea / totalArea * 100).toFixed(1) + '%';
   $('statWaste').textContent      = ((totalArea - usedArea) / 1e6).toFixed(3);
-  $('statPieces').textContent     = sol.pieces.reduce((a, p) => a + p.qty, 0);
+  $('statPieces').textContent     = sol.sheets.reduce((a, sh) => a + sh.placements.length, 0)
+    + ' / ' + sol.pieces.reduce((a, p) => a + p.qty, 0);
 
   // Conteo por tipo
   const placed  = new Array(sol.pieces.length).fill(0);
@@ -620,7 +625,7 @@ function showResults() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td><div class="td-name">
-        <div class="td-swatch" style="background:${p.color}"></div>${p.label}
+        <div class="td-swatch" style="background:${p.color}"></div>${escapeHtml(p.label)}
       </div></td>
       <td>${p.w} × ${p.h}</td>
       <td>${p.qty}</td>
@@ -636,14 +641,14 @@ function showResults() {
 
   // Badge de modo
   const modeBadge = document.createElement('div');
-  modeBadge.style.cssText = 'margin-bottom:12px';
-  modeBadge.innerHTML = sol.mode === 'optimal'
-    ? '<span style="font-size:0.72rem;background:#e6f4ea;color:#1a6b30;padding:3px 10px;border-radius:100px;font-weight:600">🎯 Óptimo global garantizado</span>'
-    : '<span style="font-size:0.72rem;background:#fdf3e0;color:#8a5a00;padding:3px 10px;border-radius:100px;font-weight:600">⚡ Resultado heurístico</span>';
+  modeBadge.className = 'mode-note';
+  modeBadge.textContent = sol.mode === 'optimal'
+    ? 'Búsqueda exhaustiva (MILP)'
+    : 'Cálculo rápido';
   legend.appendChild(modeBadge);
 
   const legendTitle = document.createElement('div');
-  legendTitle.style.cssText = 'font-size:0.72rem;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--gray);margin-bottom:8px';
+  legendTitle.className = 'legend-title';
   legendTitle.textContent = 'Leyenda';
   legend.appendChild(legendTitle);
 
@@ -652,7 +657,7 @@ function showResults() {
     div.className = 'legend-item';
     div.innerHTML = `
       <div class="legend-swatch" style="background:${p.color}"></div>
-      <span class="legend-label">${p.label}</span>
+      <span class="legend-label">${escapeHtml(p.label)}</span>
       <span class="legend-dim">${p.w}×${p.h}</span>
     `;
     legend.appendChild(div);
@@ -721,13 +726,13 @@ function renderSheet() {
     if (pw > 28 && ph > 18) {
       ctx.save();
       const fs = Math.min(12, Math.max(7, Math.min(pw, ph) * 0.13));
-      ctx.font          = `600 ${fs}px 'DM Sans', sans-serif`;
+      ctx.font          = `600 ${fs}px system-ui, sans-serif`;
       ctx.fillStyle     = darken(piece.color, 0.45);
       ctx.textAlign     = 'center';
       ctx.textBaseline  = 'middle';
       ctx.fillText(piece.label + (pl.rotated ? ' ↻' : ''), px + pw / 2, py + ph / 2 - (ph > 30 ? fs * 0.7 : 0));
       if (ph > 30 && pw > 50) {
-        ctx.font      = `400 ${Math.max(6, fs * 0.8)}px 'DM Mono', monospace`;
+        ctx.font      = `400 ${Math.max(6, fs * 0.8)}px ui-monospace, monospace`;
         ctx.fillStyle = darken(piece.color, 0.3);
         ctx.fillText(`${pl.w}×${pl.h}`, px + pw / 2, py + ph / 2 + fs * 0.8);
       }
@@ -744,7 +749,7 @@ function renderSheet() {
   }
 
   // Borde lámina
-  ctx.strokeStyle = '#243b55';
+  ctx.strokeStyle = '#222222';
   ctx.lineWidth   = 2;
   ctx.strokeRect(1, 1, W - 2, H - 2);
 
@@ -782,7 +787,7 @@ $('btnZoomOut').addEventListener('click', () => {
 $('btnZoomFit').addEventListener('click', () => { fitZoom(); renderSheet(); });
 
 document.addEventListener('keydown', e => {
-  if (!state.solution) return;
+  if (!state.solution || e.target.matches('input')) return;
   if (e.key === 'ArrowLeft')  $('btnPrev').click();
   if (e.key === 'ArrowRight') $('btnNext').click();
   if (e.key === '+')          $('btnZoomIn').click();
