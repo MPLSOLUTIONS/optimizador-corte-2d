@@ -6,7 +6,7 @@ Funciona en el navegador: no hay que instalar nada y los datos no salen de tu eq
 
 **[Abrir la herramienta](https://mplsolutions.github.io/optimizador-corte-2d/)**
 
-![Plan de corte del ejemplo incluido](docs/captura.png)
+![Plan de corte del ejemplo 2, agrupado en patrones](docs/captura.png)
 
 ## El problema
 
@@ -16,15 +16,16 @@ La herramienta entrega un plan de corte e indica si está **demostrado** que no 
 
 ## Cómo usarla
 
-1. Ingresa el ancho y alto de la lámina, y el **kerf**: el material que se come la sierra en cada corte.
-2. Agrega las piezas con su ancho, alto y cantidad.
-3. Elige las opciones:
+1. Carga uno de los tres ejemplos, o elige **Lista vacía** para partir de cero.
+2. Ingresa el ancho y alto de la lámina, y el **kerf**: el material que se come la sierra en cada corte.
+3. Agrega las piezas con su ancho, alto y cantidad.
+4. Elige las opciones:
    - **Permitir rotación 90°**: desactívala si importa la veta o el sentido del material.
    - **Solo cortes de lado a lado (guillotina)**: actívala según tu máquina (ver tabla).
-4. Presiona un botón:
+5. Presiona un botón:
    - **Calcular cortes**: responde en unos 2 segundos como máximo.
    - **Buscar óptimo**: sigue hasta demostrar el óptimo o agotar el tiempo que indiques. Puedes detenerlo y conservar lo encontrado.
-5. Recorre las láminas con las flechas `←` `→` y ajusta el zoom con `+` y `-`.
+6. Recorre los patrones con las flechas `←` `→` y ajusta el zoom con `+` y `-`.
 
 | Tu máquina | Opción guillotina |
 |---|---|
@@ -37,6 +38,8 @@ La herramienta entrega un plan de corte e indica si está **demostrado** que no 
 |---|---|
 | **Óptimo demostrado: 15 láminas** | Con las opciones elegidas, no existe un plan con menos láminas. |
 | **11 láminas. Óptimo sin demostrar: el mínimo posible es 10** | El plan es válido. Podría existir uno de 10, pero no de 9. |
+
+Las láminas que llevan las mismas piezas se agrupan en un **patrón**, con las veces que hay que cortarlo. Por ejemplo, "Patrón 1: cortar 12 láminas así".
 
 También se muestran la eficiencia (porcentaje del material aprovechado), el desperdicio en m² y las piezas colocadas.
 

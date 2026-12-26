@@ -31,7 +31,7 @@ header a { color: var(--muted); text-decoration: none; }
 .field:last-child { margin-bottom: 0; }
 .field-xs { flex: 0 0 64px; }
 .field label { font-size: 12px; color: var(--muted); }
-.field input { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; font: inherit; }
+.field input, .field select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; font: inherit; }
 
 button { font: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); color: var(--text); }
 button:hover:not(:disabled) { border-color: var(--text); }
@@ -82,10 +82,17 @@ input[type=checkbox] { accent-color: var(--accent); }
 .legend-item, .td-name { display: flex; align-items: center; gap: 8px; }
 .legend-label { flex: 1; }
 .legend-dim { color: var(--muted); font-size: 12px; }
+#resultsSection { display: flex; flex-direction: column; gap: 12px; }
 .table-wrap { overflow-x: auto; }
 .result-table { width: 100%; border-collapse: collapse; }
 .result-table th, .result-table td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--line); }
 .result-table th { font-size: 12px; font-weight: 500; color: var(--muted); }
 .result-table tbody tr:last-child td { border-bottom: none; }
+.pattern-table tbody tr { cursor: pointer; }
+.pattern-table tbody tr.selected { background: #e8efeb; }
+.btn-pattern { border: none; background: none; padding: 0; white-space: nowrap; }
+.times { font-weight: 600; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.chip { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .badge-ok { color: var(--accent); }
 .badge-partial { color: #a12b1f; font-weight: 700; }
