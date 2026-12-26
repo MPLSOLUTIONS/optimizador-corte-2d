@@ -23,7 +23,7 @@ La herramienta entrega un plan de corte e indica si está **demostrado** que no 
    - **Permitir rotación 90°**: desactívala si importa la veta o el sentido del material.
    - **Solo cortes de lado a lado (guillotina)**: actívala según tu máquina (ver tabla).
 5. Presiona un botón:
-   - **Calcular cortes**: responde en unos 2 segundos como máximo.
+   - **Calcular cortes**: responde en unos 4 segundos como máximo.
    - **Buscar óptimo**: sigue hasta demostrar el óptimo o agotar el tiempo que indiques. Puedes detenerlo y conservar lo encontrado.
 6. Recorre los patrones con las flechas `←` `→` y ajusta el zoom con `+` y `-`.
 
@@ -45,6 +45,8 @@ También se muestran la eficiencia (porcentaje del material aprovechado), el des
 
 ## Bases del método
 
+Debajo de cada resultado, la herramienta explica paso a paso cómo llegó a él, con los números de ese cálculo. Este es el resumen general.
+
 Es una variante del *2D cutting stock problem*, que es NP-difícil: ningún método conocido resuelve rápido todos los casos. Por eso el cálculo trabaja desde dos lados.
 
 - **Cota superior:** las láminas del mejor plan encontrado.
@@ -62,9 +64,9 @@ s.a.  Σ aᵢⱼ · xⱼ ≥ dᵢ   ∀ i    cubrir la demanda de cada pieza
 
 `aᵢⱼ` son las piezas de tipo `i` en el patrón `j`, y `dᵢ` la cantidad pedida. Los pasos son:
 
-1. **Buenos planes iniciales** con la heurística MAXRECTS, probando muchos órdenes y reglas.
+1. **Buenos planes iniciales** con heurísticas (MAXRECTS y cortes de guillotina), probando muchos órdenes y reglas.
 2. **Cota rápida** con funciones duales factibles, más fuerte que comparar solo áreas.
-3. **Generación de columnas**: resuelve la versión continua del modelo y agrega los patrones que la mejoran.
+3. **Generación de columnas**: resuelve la versión continua del modelo y agrega los patrones que la mejoran. Luego la redondea para construir planes mejores.
 4. **Verificación exacta** de si un grupo de piezas cabe en una lámina, con o sin guillotina.
 5. **Cierre**: si queda diferencia, busca un plan con una lámina menos. Si demuestra que no existe, el actual es óptimo.
 
@@ -78,17 +80,18 @@ Los resultados se contrastaron con métodos independientes en casos aleatorios p
 
 | Modo | Casos | Comparado con | Errores |
 |---|---|---|---|
-| Libre | 240 | OR-Tools CP-SAT (no alcanzó a decidir 1) | 0 |
-| Guillotina | 390 | Búsqueda exhaustiva | 0 |
+| Libre | 120 | OR-Tools CP-SAT (no alcanzó a decidir 2) | 0 |
+| Guillotina | 177 | Búsqueda exhaustiva | 0 |
 
 Ejemplos de mayor tamaño, en modo libre:
 
 | Pedido | Láminas | Resultado |
 |---|---|---|
 | 4 tipos, 15 piezas | 2 | Demostrado al instante |
-| 8 tipos, 68 piezas | 15 | Demostrado en 1,7 s |
-| 6 tipos, 59 piezas | 4 | Demostrado en 25 s |
-| 10 tipos, 90 piezas | 11 | Sin demostrar en 40 s (mínimo 10) |
+| 7 tipos, 265 piezas (ejemplo 2) | 52 | Demostrado en 1,2 s |
+| 8 tipos, 340 piezas (ejemplo 3) | 72 | Demostrado en 1,3 s |
+| 6 tipos, 59 piezas | 4 | Demostrado en 37 s |
+| 10 tipos, 90 piezas | 11 | Sin demostrar en 45 s (mínimo 10) |
 
 Los tiempos dependen del equipo.
 
@@ -108,6 +111,7 @@ HTML, CSS y JavaScript, sin dependencias ni compilación. Para probarlo, clona e
 index.html   Página
 style.css    Estilos
 app.js       Interfaz y dibujo de las láminas
+explain.js   Explicación teórica de cada resultado
 solver.js    Optimización, en un Web Worker para no bloquear la página
 docs/        Imágenes del README
 ```

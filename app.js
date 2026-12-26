@@ -144,7 +144,8 @@ loadExample('1');
 // ════════════════════════════════════════════════════
 // CÁLCULO
 // ════════════════════════════════════════════════════
-const QUICK_MS = 2000;
+// El modo libre incluye una búsqueda de guillotina, por eso necesita el doble
+const QUICK_MS = { free: 4000, guillotine: 2000 };
 
 function run(mode) {
   if (state.pieces.length === 0) return setStatus('Agrega al menos una pieza.', 'error');
@@ -161,7 +162,7 @@ function run(mode) {
     sheetW, sheetH, kerf, pieces,
     allowRotation: $('allowRotation').checked,
     guillotine: $('guillotine').checked,
-    timeLimitMs: mode === 'quick' ? QUICK_MS : seconds * 1000
+    timeLimitMs: mode === 'quick' ? QUICK_MS[$('guillotine').checked ? 'guillotine' : 'free'] : seconds * 1000
   };
 
   // Worker desde Blob: también funciona al abrir index.html como archivo
@@ -233,7 +234,7 @@ function showSolution({ input, t0 }, r) {
   const { sheetW, sheetH, kerf, pieces } = input;
   state.solution = {
     patterns: groupPatterns(r.sheets, pieces), nSheets: r.ub,
-    sheetW, sheetH, kerf, pieces, optimal: r.optimal, lb: r.lb, guillotine: input.guillotine
+    sheetW, sheetH, kerf, pieces, optimal: r.optimal, lb: r.lb, guillotine: input.guillotine, info: r.info, allowRotation: input.allowRotation
   };
   state.currentPattern = 0;
   showResults();
@@ -348,6 +349,8 @@ function showResults() {
   wd.className = 'legend-item';
   wd.innerHTML = `<div class="legend-swatch" style="background:#e8ecf2;border:1px solid #d4dae4"></div><span class="legend-label" style="color:var(--gray)">Desperdicio</span>`;
   legend.appendChild(wd);
+
+  $('explanation').innerHTML = explainSolution(sol, escapeHtml);
 
   resultsSection.classList.remove('hidden');
   emptyState.classList.add('hidden');
