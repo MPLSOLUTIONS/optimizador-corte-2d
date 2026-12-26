@@ -16,7 +16,8 @@ const PIECE_COLORS = [
 const state = {
   pieces: [],
   solution: null,
-  currentSheet: 0,
+  currentPattern: 0,
+  edited: false,
   zoom: 1.0,
   job: null,
 };
@@ -70,6 +71,7 @@ function renderPieceList() {
   pieceList.querySelectorAll('.btn-del').forEach(btn =>
     btn.addEventListener('click', () => {
       state.pieces.splice(+btn.dataset.i, 1);
+      markEdited();
       renderPieceList();
     })
   );
@@ -91,24 +93,53 @@ $('btnAdd').addEventListener('click', () => {
 
   const label = lbl || `Pieza ${String.fromCharCode(65 + state.pieces.length)}`;
   state.pieces.push({ id: state.pieces.length, label, w, h, qty, color: nextColor() });
+  markEdited();
   renderPieceList();
   $('pieceW').value = ''; $('pieceH').value = '';
   $('pieceQty').value = '1'; $('pieceLabel').value = '';
   setStatus('');
 });
 
-function loadExample() {
-  $('sheetW').value = 2440; $('sheetH').value = 1220; $('kerf').value = 3;
-  state.pieces = [
-    { id:0, label:'Panel A',  w:800,  h:600, qty:4, color:PIECE_COLORS[0] },
-    { id:1, label:'Panel B',  w:1200, h:400, qty:3, color:PIECE_COLORS[1] },
-    { id:2, label:'Tapa',     w:500,  h:300, qty:6, color:PIECE_COLORS[2] },
-    { id:3, label:'Lateral',  w:600,  h:900, qty:2, color:PIECE_COLORS[3] },
-  ];
+// sheet: [ancho, alto, kerf, máx. láminas]; pieces: [etiqueta, ancho, alto, cantidad]
+const EXAMPLES = {
+  1: { sheet: [2440, 1220, 3, 20], pieces: [
+    ['Panel A', 800, 600, 4], ['Panel B', 1200, 400, 3],
+    ['Tapa', 500, 300, 6], ['Lateral', 600, 900, 2]] },
+  2: { sheet: [2440, 1220, 3, 100], pieces: [
+    ['Cubierta', 1300, 700, 30], ['Puerta', 900, 650, 40], ['Lateral', 1100, 500, 36],
+    ['Base', 800, 800, 24], ['Repisa larga', 1500, 400, 30], ['Repisa', 700, 600, 45],
+    ['Frente cajón', 600, 450, 60]] },
+  3: { sheet: [2440, 1220, 3, 100], pieces: [
+    ['Cubierta', 1300, 700, 40], ['Puerta', 900, 650, 55], ['Lateral', 1100, 500, 45],
+    ['Base', 800, 800, 30], ['Repisa larga', 1500, 400, 35], ['Repisa', 700, 600, 50],
+    ['Fondo', 1000, 1000, 15], ['Frente cajón', 600, 450, 70]] },
+  vacia: { pieces: [] }
+};
+
+function loadExample(key) {
+  const ex = EXAMPLES[key];
+  if (!ex) return;
+  if (ex.sheet) [$('sheetW').value, $('sheetH').value, $('kerf').value, $('maxSheets').value] = ex.sheet;
+  state.pieces = ex.pieces.map(([label, w, h, qty], i) =>
+    ({ id: i, label, w, h, qty, color: PIECE_COLORS[i % PIECE_COLORS.length] }));
+  $('example').value = key;
   renderPieceList();
-  setStatus('Ejemplo cargado. Presiona Calcular cortes.');
+  setStatus(ex.pieces.length ? 'Ejemplo cargado. Presiona Calcular cortes.' : '');
 }
-loadExample();
+$('example').addEventListener('change', e => {
+  const own = state.edited && state.pieces.length;
+  if (own && !confirm('Se reemplazará tu lista de piezas. ¿Continuar?')) {
+    e.target.value = '';
+    return;
+  }
+  state.edited = false;
+  loadExample(e.target.value);
+});
+function markEdited() { // la lista ya no corresponde a un ejemplo
+  state.edited = true;
+  $('example').value = '';
+}
+loadExample('1');
 
 // ════════════════════════════════════════════════════
 // CÁLCULO
@@ -184,13 +215,27 @@ function stopJob() { // conserva la mejor solución encontrada hasta ahora
 
 const sheetsText = n => `${n} ${n === 1 ? 'lámina' : 'láminas'}`;
 
+// Agrupa las láminas que llevan las mismas piezas. Todas las del grupo se
+// cortan con la misma distribución, así que basta con mostrar una.
+function groupPatterns(sheets, pieces) {
+  const groups = new Map();
+  for (const placements of sheets) {
+    const counts = new Array(pieces.length).fill(0);
+    for (const pl of placements) counts[pl.pieceIdx]++;
+    const key = counts.join();
+    if (groups.has(key)) groups.get(key).times++;
+    else groups.set(key, { placements, counts, times: 1 });
+  }
+  return [...groups.values()].sort((a, b) => b.times - a.times);
+}
+
 function showSolution({ input, t0 }, r) {
   const { sheetW, sheetH, kerf, pieces } = input;
   state.solution = {
-    sheets: r.sheets.map(placements => ({ placements })),
+    patterns: groupPatterns(r.sheets, pieces), nSheets: r.ub,
     sheetW, sheetH, kerf, pieces, optimal: r.optimal, lb: r.lb, guillotine: input.guillotine
   };
-  state.currentSheet = 0;
+  state.currentPattern = 0;
   showResults();
 
   const max = parseInt($('maxSheets').value) || Infinity;
@@ -214,27 +259,44 @@ $('btnStop').addEventListener('click', stopJob);
 function showResults() {
   const sol       = state.solution;
   const sheetArea = sol.sheetW * sol.sheetH;
-  const totalArea = sol.sheets.length * sheetArea;
+  const totalArea = sol.nSheets * sheetArea;
+  const placed    = new Array(sol.pieces.length).fill(0);
+  const rotated   = new Array(sol.pieces.length).fill(0);
   let   usedArea  = 0;
 
-  for (const sheet of sol.sheets)
-    for (const pl of sheet.placements)
-      usedArea += pl.w * pl.h;
+  for (const pat of sol.patterns) {
+    pat.area = pat.placements.reduce((a, pl) => a + pl.w * pl.h, 0);
+    usedArea += pat.area * pat.times;
+    for (const pl of pat.placements) {
+      placed[pl.pieceIdx] += pat.times;
+      if (pl.rotated) rotated[pl.pieceIdx] += pat.times;
+    }
+  }
+  const sum = a => a.reduce((x, y) => x + y, 0);
 
-  $('statSheets').textContent     = sol.sheets.length;
+  $('statSheets').textContent     = sol.nSheets;
+  $('statPatterns').textContent   = sol.patterns.length;
   $('statEfficiency').textContent = (usedArea / totalArea * 100).toFixed(1) + '%';
   $('statWaste').textContent      = ((totalArea - usedArea) / 1e6).toFixed(3);
-  $('statPieces').textContent     = sol.sheets.reduce((a, sh) => a + sh.placements.length, 0)
-    + ' / ' + sol.pieces.reduce((a, p) => a + p.qty, 0);
+  $('statPieces').textContent     = sum(placed) + ' / ' + sum(sol.pieces.map(p => p.qty));
 
-  // Conteo por tipo
-  const placed  = new Array(sol.pieces.length).fill(0);
-  const rotated = new Array(sol.pieces.length).fill(0);
-  for (const sheet of sol.sheets)
-    for (const pl of sheet.placements) {
-      placed[pl.pieceIdx]++;
-      if (pl.rotated) rotated[pl.pieceIdx]++;
-    }
+  // Patrones
+  const pbody = $('patternTableBody');
+  pbody.innerHTML = '';
+  sol.patterns.forEach((pat, i) => {
+    const tr = document.createElement('tr');
+    const content = pat.counts.map((n, k) => n
+      ? `<span class="chip"><span class="td-swatch" style="background:${sol.pieces[k].color}"></span>${n} ${escapeHtml(sol.pieces[k].label)}</span>`
+      : '').join('');
+    tr.innerHTML = `
+      <td><button class="btn-pattern">Patrón ${i + 1}</button></td>
+      <td class="times">${sheetsText(pat.times)}</td>
+      <td><div class="chips">${content}</div></td>
+      <td>${(pat.area / sheetArea * 100).toFixed(1)}%</td>
+    `;
+    tr.addEventListener('click', () => selectPattern(i));
+    pbody.appendChild(tr);
+  });
 
   // Tabla
   const tbody = $('resultTableBody');
@@ -306,7 +368,7 @@ function fitZoom() {
 function renderSheet() {
   const sol   = state.solution;
   if (!sol) return;
-  const sheet = sol.sheets[state.currentSheet];
+  const sheet = sol.patterns[state.currentPattern];
   const z     = state.zoom;
   const W     = Math.round(sol.sheetW * z);
   const H     = Math.round(sol.sheetH * z);
@@ -373,7 +435,9 @@ function renderSheet() {
   ctx.lineWidth   = 2;
   ctx.strokeRect(1, 1, W - 2, H - 2);
 
-  $('sheetIndicator').textContent = `Lámina ${state.currentSheet + 1} / ${sol.sheets.length}`;
+  $('sheetIndicator').innerHTML = `Patrón ${state.currentPattern + 1} de ${sol.patterns.length}: ` +
+    `<strong>cortar ${sheetsText(sheet.times)}${sheet.times > 1 ? ' así' : ''}</strong>`;
+  [...$('patternTableBody').rows].forEach((tr, i) => tr.classList.toggle('selected', i === state.currentPattern));
 }
 
 function hexToRgba(hex, a) {
@@ -384,16 +448,13 @@ function darken(hex, amt) {
 }
 
 // ── CONTROLES CANVAS ──────────────────────────────
-$('btnPrev').addEventListener('click', () => {
+function selectPattern(i) {
   if (!state.solution) return;
-  state.currentSheet = Math.max(0, state.currentSheet - 1);
+  state.currentPattern = Math.min(Math.max(i, 0), state.solution.patterns.length - 1);
   renderSheet();
-});
-$('btnNext').addEventListener('click', () => {
-  if (!state.solution) return;
-  state.currentSheet = Math.min(state.solution.sheets.length - 1, state.currentSheet + 1);
-  renderSheet();
-});
+}
+$('btnPrev').addEventListener('click', () => selectPattern(state.currentPattern - 1));
+$('btnNext').addEventListener('click', () => selectPattern(state.currentPattern + 1));
 $('btnZoomIn').addEventListener('click', () => {
   state.zoom = Math.min(state.zoom * 1.25, 4.0);
   $('zoomLevel').textContent = Math.round(state.zoom * 100) + '%';
@@ -407,7 +468,7 @@ $('btnZoomOut').addEventListener('click', () => {
 $('btnZoomFit').addEventListener('click', () => { fitZoom(); renderSheet(); });
 
 document.addEventListener('keydown', e => {
-  if (!state.solution || e.target.matches('input')) return;
+  if (!state.solution || e.target.matches('input, select')) return;
   if (e.key === 'ArrowLeft')  $('btnPrev').click();
   if (e.key === 'ArrowRight') $('btnNext').click();
   if (e.key === '+')          $('btnZoomIn').click();

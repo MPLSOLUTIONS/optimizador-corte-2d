@@ -25,6 +25,16 @@
         <h2 class="card-title">
           Lámina estándar
         </h2>
+        <div class="field">
+          <label for="example">Cargar ejemplo</label>
+          <select id="example">
+            <option value="" hidden>Mi lista</option>
+            <option value="1">Ejemplo 1: simple (15 piezas)</option>
+            <option value="2">Ejemplo 2: mediano (265 piezas)</option>
+            <option value="3">Ejemplo 3: complejo (340 piezas)</option>
+            <option value="vacia">Lista vacía</option>
+          </select>
+        </div>
         <div class="field-row">
           <div class="field">
             <label>Ancho (mm)</label>
@@ -114,6 +124,10 @@
             <span class="stat-label">Láminas usadas</span>
           </div>
           <div class="stat">
+            <span class="stat-num" id="statPatterns">—</span>
+            <span class="stat-label">Patrones distintos</span>
+          </div>
+          <div class="stat">
             <span class="stat-num" id="statEfficiency">—</span>
             <span class="stat-label">Eficiencia</span>
           </div>
@@ -131,7 +145,7 @@
           <div class="canvas-toolbar">
             <div class="canvas-nav">
               <button class="btn-icon" id="btnPrev" title="Anterior">‹</button>
-              <span id="sheetIndicator">Lámina 1 / 1</span>
+              <span id="sheetIndicator"></span>
               <button class="btn-icon" id="btnNext" title="Siguiente">›</button>
             </div>
             <div class="canvas-zoom">
@@ -144,6 +158,15 @@
           <div class="canvas-wrap" id="canvasWrap">
             <canvas id="cutCanvas"></canvas>
           </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="result-table pattern-table">
+            <thead>
+              <tr><th>Patrón</th><th>Cortar</th><th>Piezas en cada lámina</th><th>Uso</th></tr>
+            </thead>
+            <tbody id="patternTableBody"></tbody>
+          </table>
         </div>
 
         <div class="results-bottom">
