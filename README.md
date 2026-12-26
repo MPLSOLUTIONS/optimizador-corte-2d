@@ -134,4 +134,4 @@ Construido con Claude AI · Anthropic
 
 ## Licencia
 
-MIT — libre para uso personal y comercial.
+[MIT](LICENSE) — libre para uso personal y comercial, manteniendo el aviso de autoría.
