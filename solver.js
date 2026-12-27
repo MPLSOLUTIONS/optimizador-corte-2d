@@ -8,6 +8,7 @@
    2. Cota inferior rápida: funciones duales factibles (DFF).
    3. Generación de columnas: LP maestro + pricing exacto
       (mochila 2D por branch & bound).
+      Su solución se redondea para construir planes mejores.
    4. Factibilidad exacta de una lámina: branch & bound sobre el
       perfil (skyline), con memoria de estados fallidos.
       Con guillotina: combinación exacta de bloques (ver packGuillotine).
@@ -29,7 +30,8 @@ function createCutSolver() {
 
   function solve(input, onProgress = () => {}) {
     const { pieces, allowRotation, guillotine = false, timeLimitMs = 60000 } = input;
-    const tEnd = Date.now() + timeLimitMs;
+    const tStart = Date.now(), tFinal = tStart + timeLimitMs;
+    let tEnd = tFinal;                            // límite de la etapa actual
     const checkTime = () => { if (Date.now() > tEnd) throw new Timeout(); };
 
     // ── Datos enteros. El kerf se suma a piezas y lámina: la última
@@ -98,7 +100,7 @@ function createCutSolver() {
     const ceil = v => Math.ceil(v - 1e-6);
 
     // ════ Heurístico MAXRECTS ════
-    function fill(order, rem, rule) { // llena una lámina; descuenta de rem
+    function fill(order, rem, rule, sideToSide = guillotine) { // llena una lámina; descuenta de rem
       let free = [[0, 0, W, H]];
       const pl = [];
       for (const i of order) {
@@ -115,7 +117,7 @@ function createCutSolver() {
           const [px, py, pw, ph] = best;
           pl.push({ t: i, x: px, y: py, w: pw, h: ph });
           rem[i]--;
-          if (guillotine) { // un corte de lado a lado separa el resto en dos
+          if (sideToSide) { // un corte de lado a lado separa el resto en dos
             const k = free.findIndex(f => f[0] === px && f[1] === py);
             const [, , fw, fh] = free[k], rw = fw - pw, rh = fh - ph;
             const vertical = rnd() < 0.15 ? rw < rh : rw >= rh;
@@ -287,6 +289,7 @@ function createCutSolver() {
 
     // ── Estado de un patrón con memoria. 1 factible, 0 imposible, -1 no decidido
     const cache = new Map(), infeasible = [];
+    const checks = { yes: 0, no: 0, unknown: 0 }, name = { 1: 'yes', 0: 'no', '-1': 'unknown' };
     let budget = 2000;
     const leq = (a, b) => { for (let i = 0; i < m; i++) if (a[i] > b[i]) return false; return true; };
     function remember(pl) {
@@ -310,15 +313,28 @@ function createCutSolver() {
         if (res.st === 0) infeasible.push(c.slice());
       }
       res.budget = budget;
+      if (hit) checks.unknown--;
+      checks[name[res.st]]++;
       cache.set(key, res);
       return res;
     }
 
     // ════ Cota superior inicial ════
     let best = null, lb = Math.max(1, ceil(boundOf(d)));
+    // Registro de lo que hizo cada etapa, para explicar el resultado
+    const info = {
+      types: m, items: d.reduce((a, b) => a + b, 0),
+      area: dot(types.map(t => t.area / A), d), dff: boundOf(d), lb0: lb,
+      plans: 0, ub0: 0, sideToSide: false,
+      improved: [], lp: null, close: null, checks
+    };
     const pool = new Map();                       // columnas del maestro
     const addCol = c => { const k = c.join(); if (pool.has(k)) return false; pool.set(k, c.slice()); return true; };
-    const report = stage => onProgress({ stage, lb, ub: best.length, sheets: exportSheets(best) });
+    let lastReport = 0;
+    const report = stage => {
+      lastReport = Date.now();
+      onProgress({ stage, lb, ub: best.length, sheets: exportSheets(best), info });
+    };
     function setBest(sheets, stage) { best = sheets; report(stage); }
 
     function exportSheets(sheets) {
@@ -339,23 +355,26 @@ function createCutSolver() {
 
     function heuristics(ms) {
       const t1 = Math.min(tEnd, Date.now() + ms);
-      for (let it = 0; it < 5 || (Date.now() < t1 && best.length > lb); it++) {
+      for (let it = 0; it < 10 || (Date.now() < t1 && best.length > lb); it++) {
         const rem = d.slice(), sheets = [], noise = it < 20 ? 0 : rnd() * 1.2;
         const order = randomOrder(noise), rule = it % 5;
+        // El modo libre prueba también planes de guillotina, que son válidos para él
+        const sideToSide = guillotine || it % 10 >= 5;
         while (rem.some(v => v > 0)) {
-          const pl = fill(noise > 0.6 ? randomOrder(noise) : order, rem, rule);
+          const pl = fill(noise > 0.6 ? randomOrder(noise) : order, rem, rule, sideToSide);
           sheets.push(pl);
         }
         const improves = !best || sheets.length < best.length;
         if (improves || (sheets.length === best.length && pool.size < 150)) sheets.forEach(pl => addCol(remember(pl)));
-        if (improves) setBest(sheets, 'Buscando una buena solución');
+        info.plans = it + 1;
+        if (improves) { info.sideToSide = sideToSide; info.ub0 = sheets.length; setBest(sheets, 'Buscando una buena solución'); }
       }
     }
 
     // ════ LP maestro (dual): max d·π  s.a. a·π ≤ 1, π ≥ 0 ════
-    function solveLP(cols) {
-      const n = cols.length, T = cols.map(c => [...c, 1]), z = [...d.map(v => -v), 0];
-      const basis = new Array(n).fill(-1), at = d.map((_, i) => i); // at[j]: variable en la columna j
+    function solveLP(cols, dem = d) {
+      const n = cols.length, T = cols.map(c => [...c, 1]), z = [...dem.map(v => -v), 0];
+      const basis = cols.map((_, i) => -i - 1), at = d.map((_, i) => i); // at[j]: variable en la columna j
       for (let it = 0; it < 20000; it++) {
         let e = -1, v = -1e-9;
         for (let j = 0; j < m; j++) if (z[j] < v) { e = j; if (it > 500) break; v = z[j]; }
@@ -380,7 +399,52 @@ function createCutSolver() {
       }
       const pi = zero();
       basis.forEach((b, i) => { if (b >= 0) pi[b] = Math.max(0, T[i][m]); });
-      return pi;
+      const x = new Array(n).fill(0);             // primal: veces que se usa cada columna
+      at.forEach((v, j) => { if (v < 0) x[-v - 1] = z[j]; });
+      return { pi, x };
+    }
+
+    // ════ Planes a partir del LP (redondeo y diving) ════
+    // Se fija la parte entera de x, se resuelve el LP de lo que falta y se
+    // repite. Cuando no quedan enteros se fija el patrón con más fracción.
+    function dive(ms) {
+      const t1 = Math.min(tEnd, Date.now() + ms), cols = [...pool.values()];
+      const plOf = c => cache.get(c.join()).pl;
+      const finish = (sheets, r) => { // completa el resto con la heurística
+        for (let k = 0; k < 30 && sheets.length + ceil(boundOf(r)) < best.length; k++) {
+          const rem = r.slice(), extra = [], order = randomOrder(k < 8 ? 0 : 0.8);
+          while (rem.some(v => v > 0) && sheets.length + extra.length < best.length)
+            extra.push(fill(order, rem, k % 5, guillotine || k % 2 === 1));
+          if (rem.every(v => v === 0) && sheets.length + extra.length < best.length) {
+            extra.forEach(pl => addCol(remember(pl)));
+            info.improved.push({ by: 'redondeo', ub: sheets.length + extra.length });
+            setBest([...sheets, ...extra], 'Solución mejorada');
+          }
+        }
+      };
+      for (let it = 0; it < 200 && best.length > lb && Date.now() < t1; it++) {
+        const r = d.slice(), sheets = [];
+        const use = (c, times) => {
+          for (let k = 0; k < times && r.some(v => v > 0); k++) {
+            sheets.push(plOf(c));
+            c.forEach((v, i) => { r[i] = Math.max(0, r[i] - v); });
+          }
+        };
+        while (r.some(v => v > 0) && sheets.length < best.length) {
+          const { x } = solveLP(cols, r);
+          let any = false;
+          x.forEach((v, j) => { if (v >= 1 - 1e-6) { any = true; use(cols[j], Math.floor(v + 1e-6)); } });
+          finish(sheets, r);
+          if (any) continue;
+          const top = x.map((v, j) => [v * (it ? 0.5 + rnd() : 1), j]).sort((a, b) => b[0] - a[0])[0];
+          if (!(top[0] > 0)) break;
+          use(cols[top[1]], 1);
+        }
+        if (r.every(v => v === 0) && sheets.length < best.length) {
+          info.improved.push({ by: 'redondeo', ub: sheets.length });
+          setBest(sheets, 'Solución mejorada');
+        }
+      }
     }
 
     // ════ Enumeración de patrones con π·a > umbral ════
@@ -430,7 +494,9 @@ function createCutSolver() {
     function columnGeneration() {
       for (;;) {
         checkTime();
-        const pi = solveLP([...pool.values()]), z = dot(pi, d);
+        const { pi } = solveLP([...pool.values()]), z = dot(pi, d);
+        info.lp = { rounds: (info.lp ? info.lp.rounds : 0) + 1, columns: pool.size, value: z, done: false };
+        if (Date.now() - lastReport > 500) report('Generando patrones y cota');
         let col = null, unknown = 1, seen = 0;
         try {
           enumerate(pi, 1 + EPS, false, (c, val, s) => {
@@ -450,6 +516,9 @@ function createCutSolver() {
         const rho = Math.max(unknown, col ? dot(col, pi) : 1) + EPS;
         const dual = pi.map(v => v / rho);
         const nlb = ceil(dot(dual, d));
+        const price = pieces.map(() => 0);
+        types.forEach((t, i) => t.src.forEach(k => { price[k] = dual[i]; }));
+        Object.assign(info.lp, { done: true, exact: unknown <= 1, bound: dot(dual, d), price });
         if (nlb > lb) { lb = nlb; report('Mejorando la cota'); }
         return dual;
       }
@@ -491,11 +560,13 @@ function createCutSolver() {
       const accept = sol => setBest(sol.map(p => cache.get(p.join()).pl), 'Solución mejorada');
       const slack = k - dot(dual, d);
       let pats = [];
+      info.close = { k, z: dot(dual, d), slack, patterns: 0, result: null };
       enumerate(dual, 1 - slack - 1e-6, true, (c, val, s) => {
         if (s.st !== 0) pats.push(c.slice());
         if (pats.length > 60000) throw new Timeout();
         return 1 - slack - 1e-6;
       });
+      info.close.patterns = pats.length;
       const ok = pats.filter(p => status(p).st === 1);
       const maximal = l => {
         const out = [];
@@ -504,19 +575,22 @@ function createCutSolver() {
         return out;
       };
       const sol = cover(maximal(ok), k, dual);
-      if (sol) { accept(sol); return true; }
-      if (ok.length === pats.length) return false;
-      return cover(maximal(pats), k, dual) ? null : false;
+      if (sol) { info.close.result = 'mejora'; info.improved.push({ by: 'cierre', ub: k }); accept(sol); return true; }
+      const none = ok.length === pats.length || !cover(maximal(pats), k, dual);
+      info.close.result = none ? 'imposible' : 'pendiente';
+      return none ? false : null;
     }
 
     // ════ Orquestación ════
     heuristics(Math.min(1500, timeLimitMs / 4));
-    let proven = best.length <= lb;
-    try {
-      while (!proven) {
-        report('Generando patrones y cota');
-        const dual = columnGeneration();
-        if (best.length > lb) {
+    const search = until => { // true si quedó demostrado; se puede retomar
+      tEnd = until;
+      try {
+        while (best.length > lb) {
+          report('Generando patrones y cota');
+          const dual = columnGeneration();
+          dive(Math.min(1500, timeLimitMs / 5));
+          if (best.length <= lb) break;
           report('Demostrando optimalidad');
           const r = close(dual);
           if (r === false) lb = best.length;
@@ -525,12 +599,26 @@ function createCutSolver() {
             budget *= 10;                          // decidir los patrones pendientes
           }
         }
-        proven = best.length <= lb;
+      } catch (e) {
+        if (!(e instanceof Timeout)) throw e;
       }
-    } catch (e) {
-      if (!(e instanceof Timeout)) throw e;
+      return best.length <= lb;
+    };
+    if (guillotine) search(tFinal);
+    else if (!search(tStart + Math.min(timeLimitMs * 0.5, 6000))) {
+      // Todo plan de guillotina vale en modo libre, y ese problema suele ser
+      // más fácil: se resuelve aparte y se aprovechan sus patrones.
+      const sub = solve({ ...input, guillotine: true, raw: true,
+        timeLimitMs: Math.max(100, Math.min(tFinal - Date.now(), 6000)) });
+      sub.forEach(pl => addCol(remember(pl)));
+      if (sub.length < best.length) {
+        info.improved.push({ by: 'guillotina', ub: sub.length });
+        setBest(sub, 'Solución mejorada');
+      }
+      search(tFinal);
     }
-    return { sheets: exportSheets(best), ub: best.length, lb, optimal: proven, patterns: pool.size };
+    if (input.raw) return best;
+    return { sheets: exportSheets(best), ub: best.length, lb, optimal: best.length <= lb, info };
   }
 
   return { solve };

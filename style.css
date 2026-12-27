@@ -96,3 +96,15 @@ input[type=checkbox] { accent-color: var(--accent); }
 .chip { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .badge-ok { color: var(--accent); }
 .badge-partial { color: #a12b1f; font-weight: 700; }
+
+/* Explicación */
+.explanation { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 20px 24px; line-height: 1.6; }
+.explanation > * { max-width: 760px; }
+.explanation h2 { font-size: 16px; margin-bottom: 8px; }
+.explanation h3 { font-size: 14px; margin: 22px 0 6px; }
+.explanation p, .explanation ul, .explanation pre, .explanation table { margin-bottom: 10px; }
+.explanation ul { padding-left: 20px; }
+.explanation pre { font: 13px/1.6 ui-monospace, monospace; background: var(--bg); padding: 10px 12px; overflow-x: auto; }
+.explanation .case { border-left: 3px solid var(--accent); padding-left: 12px; }
+.explanation td.num, .explanation th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.explanation .wide { overflow-x: auto; }
