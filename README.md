@@ -18,7 +18,7 @@ La herramienta entrega un plan de corte e indica si está **demostrado** que no 
 
 1. Carga uno de los tres ejemplos, o elige **Lista vacía** para partir de cero.
 2. Ingresa el ancho y alto de la lámina, y el **kerf**: el material que se come la sierra en cada corte.
-3. Agrega las piezas con su ancho, alto y cantidad.
+3. Agrega las piezas con su ancho, alto y cantidad. Después puedes editar cualquier dato directamente en la lista.
 4. Elige las opciones:
    - **Permitir rotación 90°**: desactívala si importa la veta o el sentido del material.
    - **Solo cortes de lado a lado (guillotina)**: actívala según tu máquina (ver tabla).
@@ -26,6 +26,7 @@ La herramienta entrega un plan de corte e indica si está **demostrado** que no 
    - **Calcular cortes**: responde en unos 4 segundos como máximo.
    - **Buscar óptimo**: sigue hasta demostrar el óptimo o agotar el tiempo que indiques. Puedes detenerlo y conservar lo encontrado.
 6. Recorre los patrones con las flechas `←` `→` y ajusta el zoom con `+` y `-`.
+7. Usa **Imprimir o guardar PDF** para llevar el plan al taller: un resumen y una hoja por patrón.
 
 | Tu máquina | Opción guillotina |
 |---|---|
@@ -101,7 +102,6 @@ Los tiempos dependen del equipo.
 - Trabaja con una sola medida de lámina por cálculo, sin retazos en stock.
 - Minimiza las láminas, no el tamaño ni la forma de los retazos.
 - El modo guillotina no limita cuántas veces hay que girar el tablero.
-- El plan se ve en pantalla; todavía no se puede exportar.
 
 ## Para desarrolladores
 
@@ -110,7 +110,8 @@ HTML, CSS y JavaScript, sin dependencias ni compilación. Para probarlo, clona e
 ```
 index.html   Página
 style.css    Estilos
-app.js       Interfaz y dibujo de las láminas
+app.js       Interfaz
+draw.js      Dibujo de los patrones e impresión
 explain.js   Explicación teórica de cada resultado
 solver.js    Optimización, en un Web Worker para no bloquear la página
 docs/        Imágenes del README
