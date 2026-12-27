@@ -7,9 +7,10 @@
 'use strict';
 
 // ── COLORES ───────────────────────────────────────
-const PIECE_COLORS = [
-  '#3f6c8f','#b07d3a','#4f7d5a','#7a5c78','#a4514a',
-  '#3c7a7a','#8a6d4b','#5a6b9a','#72803f','#9a5f6f'
+const PIECE_COLORS = [ // todos legibles con texto blanco
+  '#1f5f99','#b8500f','#2f7d3b','#7a3f98','#b3263a','#0f7a78',
+  '#8a6200','#4650b5','#56691a','#a8326f','#6b4a35','#46606e',
+  '#0b4f6c','#8c2f0d','#1d5a45','#5b2a6e'
 ];
 
 // ── ESTADO ────────────────────────────────────────
@@ -30,8 +31,7 @@ const btnHeuristic   = $('btnHeuristic');
 const btnOptimal     = $('btnOptimal');
 const emptyState     = $('emptyState');
 const resultsSection = $('resultsSection');
-const canvas         = $('cutCanvas');
-const ctx            = canvas.getContext('2d');
+const canvasWrap     = $('canvasWrap');
 
 // ── HELPERS ───────────────────────────────────────
 function setStatus(msg, type = '') {
@@ -44,7 +44,8 @@ function setBusy(busy) {
   $('btnStop').classList.toggle('hidden', !busy);
 }
 function nextColor() {
-  return PIECE_COLORS[state.pieces.length % PIECE_COLORS.length];
+  const used = new Set(state.pieces.map(p => p.color));
+  return PIECE_COLORS.find(c => !used.has(c)) || PIECE_COLORS[state.pieces.length % PIECE_COLORS.length];
 }
 
 function escapeHtml(t) {
@@ -52,20 +53,32 @@ function escapeHtml(t) {
 }
 
 // ── LISTA DE PIEZAS ───────────────────────────────
+function pieceError(w, h) { // '' si la pieza es válida
+  if (!(w > 0) || !(h > 0)) return 'Ingresa dimensiones válidas.';
+  const W = parseFloat($('sheetW').value), H = parseFloat($('sheetH').value);
+  const fits = (w <= W && h <= H) || ($('allowRotation').checked && h <= W && w <= H);
+  return fits ? '' : 'La pieza no cabe en la lámina.';
+}
+
 function renderPieceList() {
   pieceList.innerHTML = '';
   state.pieces.forEach((p, i) => {
+    const name = escapeHtml(p.label);
     const div = document.createElement('div');
     div.className = 'piece-item';
     div.innerHTML = `
       <div class="piece-swatch" style="background:${p.color}"></div>
       <div class="piece-info">
-        <div class="piece-name">${escapeHtml(p.label)}</div>
-        <div class="piece-dim">${p.w} × ${p.h} mm</div>
+        <input class="edit-name" data-k="label" value="${name}" maxlength="24" aria-label="Etiqueta de ${name}" />
+        <div class="piece-dim">
+          <input type="number" data-k="w" value="${p.w}" min="1" step="any" aria-label="Ancho de ${name}" /> ×
+          <input type="number" data-k="h" value="${p.h}" min="1" step="any" aria-label="Alto de ${name}" /> mm
+        </div>
       </div>
-      <span class="piece-qty">×${p.qty}</span>
-      <button class="btn-del" data-i="${i}">✕</button>
+      <label class="piece-qty">× <input type="number" data-k="qty" value="${p.qty}" min="1" step="1" aria-label="Cantidad de ${name}" /></label>
+      <button class="btn-del" data-i="${i}" title="Quitar" aria-label="Quitar ${name}">✕</button>
     `;
+    div.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => editPiece(p, inp)));
     pieceList.appendChild(div);
   });
   pieceList.querySelectorAll('.btn-del').forEach(btn =>
@@ -77,19 +90,30 @@ function renderPieceList() {
   );
 }
 
+function editPiece(p, input) { // un valor inválido se descarta
+  const k = input.dataset.k;
+  const v = k === 'label' ? input.value.trim() : k === 'qty' ? Math.floor(+input.value) : parseFloat(input.value);
+  const next = { ...p, [k]: v };
+  const error = k === 'label' ? (v ? '' : 'La etiqueta no puede quedar vacía.')
+    : k === 'qty' ? (v >= 1 ? '' : 'La cantidad debe ser 1 o más.')
+    : pieceError(next.w, next.h);
+  if (error) {
+    input.value = p[k];
+    return setStatus(error, 'error');
+  }
+  p[k] = v;
+  input.value = v;
+  markEdited();
+  setStatus(state.solution ? 'Cambiaste la lista. Vuelve a calcular para actualizar el plan.' : '');
+}
+
 $('btnAdd').addEventListener('click', () => {
   const w   = parseFloat($('pieceW').value);
   const h   = parseFloat($('pieceH').value);
   const qty = parseInt($('pieceQty').value) || 1;
   const lbl = $('pieceLabel').value.trim();
-  const shW = parseFloat($('sheetW').value);
-  const shH = parseFloat($('sheetH').value);
-  const allowRot = $('allowRotation').checked;
-
-  if (!w || !h || w <= 0 || h <= 0) return setStatus('Ingresa dimensiones válidas.', 'error');
-  const fitsNormal  = w <= shW && h <= shH;
-  const fitsRotated = allowRot && h <= shW && w <= shH;
-  if (!fitsNormal && !fitsRotated) return setStatus('La pieza no cabe en la lámina.', 'error');
+  const error = pieceError(w, h);
+  if (error) return setStatus(error, 'error');
 
   const label = lbl || `Pieza ${String.fromCharCode(65 + state.pieces.length)}`;
   state.pieces.push({ id: state.pieces.length, label, w, h, qty, color: nextColor() });
@@ -347,7 +371,7 @@ function showResults() {
   });
   const wd = document.createElement('div');
   wd.className = 'legend-item';
-  wd.innerHTML = `<div class="legend-swatch" style="background:#e8ecf2;border:1px solid #d4dae4"></div><span class="legend-label" style="color:var(--gray)">Desperdicio</span>`;
+  wd.innerHTML = `<div class="legend-swatch waste"></div><span class="legend-label">Desperdicio</span>`;
   legend.appendChild(wd);
 
   $('explanation').innerHTML = explainSolution(sol, escapeHtml);
@@ -358,99 +382,35 @@ function showResults() {
   renderSheet();
 }
 
-// ── CANVAS ────────────────────────────────────────
+// ── DIBUJO DEL PATRÓN ─────────────────────────────
 function fitZoom() {
-  const sol    = state.solution;
-  const wrap   = $('canvasWrap');
-  const availW = Math.max(wrap.clientWidth - 40, 200);
-  const availH = Math.min(560, window.innerHeight * 0.55);
-  state.zoom   = Math.min(availW / sol.sheetW, availH / sol.sheetH, 2.0);
-  $('zoomLevel').textContent = Math.round(state.zoom * 100) + '%';
+  const sol    = state.solution, M = DRAW_MARGIN;
+  const availW = Math.max(canvasWrap.clientWidth - 32 - M.left - M.right, 200);
+  const availH = Math.min(600, window.innerHeight * 0.6);
+  state.zoom   = Math.min(availW / sol.sheetW, availH / sol.sheetH);
+  $('zoomLevel').textContent = '100%';
+  state.fit = state.zoom;
+}
+
+function setZoom(factor) {
+  if (!state.solution) return;
+  state.zoom = Math.min(Math.max(state.zoom * factor, state.fit / 4), state.fit * 8);
+  $('zoomLevel').textContent = Math.round(state.zoom / state.fit * 100) + '%';
+  renderSheet();
 }
 
 function renderSheet() {
-  const sol   = state.solution;
+  const sol = state.solution;
   if (!sol) return;
   const sheet = sol.patterns[state.currentPattern];
-  const z     = state.zoom;
-  const W     = Math.round(sol.sheetW * z);
-  const H     = Math.round(sol.sheetH * z);
-
-  canvas.width  = W;
-  canvas.height = H;
-
-  // Fondo blanco
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, W, H);
-
-  // Grid sutil
-  ctx.strokeStyle = 'rgba(100,120,150,0.07)';
-  ctx.lineWidth = 1;
-  const gs = 200 * z;
-  for (let x = 0; x <= W; x += gs) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
-  for (let y = 0; y <= H; y += gs) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-
-  // Piezas
-  for (const pl of sheet.placements) {
-    const piece = sol.pieces[pl.pieceIdx];
-    const px    = Math.round(pl.x * z);
-    const py    = Math.round(pl.y * z);
-    const pw    = Math.round(pl.w * z);
-    const ph    = Math.round(pl.h * z);
-
-    // Relleno semitransparente
-    ctx.fillStyle = hexToRgba(piece.color, 0.20);
-    ctx.fillRect(px, py, pw, ph);
-
-    // Borde
-    ctx.strokeStyle = piece.color;
-    ctx.lineWidth   = Math.max(1.5, 1.8 * z);
-    ctx.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
-
-    // Etiqueta
-    if (pw > 28 && ph > 18) {
-      ctx.save();
-      const fs = Math.min(12, Math.max(7, Math.min(pw, ph) * 0.13));
-      ctx.font          = `600 ${fs}px system-ui, sans-serif`;
-      ctx.fillStyle     = darken(piece.color, 0.45);
-      ctx.textAlign     = 'center';
-      ctx.textBaseline  = 'middle';
-      ctx.fillText(piece.label + (pl.rotated ? ' ↻' : ''), px + pw / 2, py + ph / 2 - (ph > 30 ? fs * 0.7 : 0));
-      if (ph > 30 && pw > 50) {
-        ctx.font      = `400 ${Math.max(6, fs * 0.8)}px ui-monospace, monospace`;
-        ctx.fillStyle = darken(piece.color, 0.3);
-        ctx.fillText(`${pl.w}×${pl.h}`, px + pw / 2, py + ph / 2 + fs * 0.8);
-      }
-      ctx.restore();
-    }
-
-    // Kerf visual (franja roja tenue)
-    if (sol.kerf > 0 && pw > 6) {
-      const kz = Math.max(1, sol.kerf * z);
-      ctx.fillStyle = 'rgba(220,60,40,0.09)';
-      ctx.fillRect(px + pw, py, kz, ph + kz);
-      ctx.fillRect(px, py + ph, pw, kz);
-    }
-  }
-
-  // Borde lámina
-  ctx.strokeStyle = '#222222';
-  ctx.lineWidth   = 2;
-  ctx.strokeRect(1, 1, W - 2, H - 2);
+  canvasWrap.innerHTML = sheetSVG(sol, sheet, state.zoom);
 
   $('sheetIndicator').innerHTML = `Patrón ${state.currentPattern + 1} de ${sol.patterns.length}: ` +
     `<strong>cortar ${sheetsText(sheet.times)}${sheet.times > 1 ? ' así' : ''}</strong>`;
   [...$('patternTableBody').rows].forEach((tr, i) => tr.classList.toggle('selected', i === state.currentPattern));
 }
 
-function hexToRgba(hex, a) {
-  return `rgba(${parseInt(hex.slice(1,3),16)},${parseInt(hex.slice(3,5),16)},${parseInt(hex.slice(5,7),16)},${a})`;
-}
-function darken(hex, amt) {
-  return `rgb(${[1,3,5].map(o => Math.round(parseInt(hex.slice(o,o+2),16)*(1-amt))).join(',')})`;
-}
-
-// ── CONTROLES CANVAS ──────────────────────────────
+// ── CONTROLES DEL DIBUJO ──────────────────────────
 function selectPattern(i) {
   if (!state.solution) return;
   state.currentPattern = Math.min(Math.max(i, 0), state.solution.patterns.length - 1);
@@ -458,17 +418,13 @@ function selectPattern(i) {
 }
 $('btnPrev').addEventListener('click', () => selectPattern(state.currentPattern - 1));
 $('btnNext').addEventListener('click', () => selectPattern(state.currentPattern + 1));
-$('btnZoomIn').addEventListener('click', () => {
-  state.zoom = Math.min(state.zoom * 1.25, 4.0);
-  $('zoomLevel').textContent = Math.round(state.zoom * 100) + '%';
-  renderSheet();
-});
-$('btnZoomOut').addEventListener('click', () => {
-  state.zoom = Math.max(state.zoom / 1.25, 0.1);
-  $('zoomLevel').textContent = Math.round(state.zoom * 100) + '%';
-  renderSheet();
-});
+$('btnZoomIn').addEventListener('click', () => setZoom(1.25));
+$('btnZoomOut').addEventListener('click', () => setZoom(1 / 1.25));
 $('btnZoomFit').addEventListener('click', () => { fitZoom(); renderSheet(); });
+$('btnPrint').addEventListener('click', () => {
+  $('printArea').innerHTML = printPages(state.solution);
+  window.print();
+});
 
 document.addEventListener('keydown', e => {
   if (!state.solution || e.target.matches('input, select')) return;
